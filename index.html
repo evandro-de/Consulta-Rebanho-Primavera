@@ -1628,6 +1628,10 @@ render();
         <label class="update-label" for="ghRepo">Repositório</label>
         <input type="text" id="ghRepo" autocomplete="off" placeholder="ex.: Consulta-Rebanho-Primavera">
       </div>
+      </div>
+      <div class="update-row">
+        <label class="update-label" for="currExcluidosInput">Currais fora da contagem de "animais ativos" (separe por vírgula)</label>
+        <input type="text" id="currExcluidosInput" autocomplete="off" placeholder="ex.: PRF-1,PRF-2">
       <div class="update-row">
         <label class="update-label" for="ghBranch">Branch</label>
         <input type="text" id="ghBranch" autocomplete="off" placeholder="main" value="main">
@@ -2053,7 +2057,7 @@ c)})},calculateCodePoint:function(d){return 128>d?1:2048>d?2:65536>d?3:4},calcul
     'local_atual','retiro_atual','lote_manejo','sistema_produtivo',
     'dt_peso_entrada','peso_entrada','dt_penultimo_peso','penultimo_peso',
     'dt_ultimo_peso','ultimo_peso','data_desmama','peso_desmama',
-    'doc_saida','dt_saida','motivo_morte','data_ultima_operacao','hora_ultima_operacao','ultima_operacao','diarias'];
+    'doc_saida','dt_saida','motivo_morte','data_ultima_operacao','hora_ultima_operacao','ultima_operacao','diarias','inclusao_bnd'];
 
   var SANIDADE_FIELDS = ['fazenda','chip','sisbov','categoria_animal','categoria_operacional','raca',
     'setor','retiro_confinamento','piquete_curral_atual','rebanho','status',
@@ -2251,12 +2255,12 @@ c)})},calculateCodePoint:function(d){return 128>d?1:2048>d?2:65536>d?3:4},calcul
       var arr = DB_ANIMAIS[k];
       total += arr.length;
       for (var i = 0; i < arr.length; i++) {
-        if ((arr[i].local_atual || '').trim().toUpperCase() === 'PST-100') pst100++;
+        if (currExcluidos.indexOf((arr[i].local_atual || '').trim().toUpperCase()) !== -1) pst100++;
       }
     }
     herdCountEl.textContent = (total - pst100).toLocaleString('pt-BR');
     herdCountLabel.textContent = 'animais ativos';
-    pst100CountLine.textContent = 'PST-100: ' + pst100.toLocaleString('pt-BR') + ' animais';
+    pst100CountLine.textContent = (currExcluidos.length ? currExcluidos.join(' + ') : 'Currais excluídos') + ': ' + pst100.toLocaleString('pt-BR') + ' animais';
 
     var newestDate = new Date(Math.max(META.animais.date.getTime(), META.sanidade.date.getTime()));
     var today = todayMidnight();
@@ -2734,6 +2738,7 @@ c)})},calculateCodePoint:function(d){return 128>d?1:2048>d?2:65536>d?3:4},calcul
         field('Retiro atual', rec.retiro_atual) +
         field('Sistema produtivo', rec.sistema_produtivo) +
         field('Diárias', rec.diarias) +
+        field('Inclusão na BND (valor bruto da base)', rec.inclusao_bnd) +
         '</div></div>';
 
       var series = buildWeightSeries(rec);
@@ -2798,8 +2803,9 @@ c)})},calculateCodePoint:function(d){return 128>d?1:2048>d?2:65536>d?3:4},calcul
       for (var i = 0; i < arr.length; i++) {
         var rec = arr[i];
         var loc = (rec.local_atual || '').trim() || 'Sem local definido';
-        if (!groups[loc]) groups[loc] = { total: 0, bands: { ate8: 0, b9_12: 0, b13_24: 0, b25_36: 0, mais36: 0 }, diariasSum: 0, diariasCount: 0, pneumoniaCount: 0, cascoCount: 0, carenciaCount: 0, machos: 0, femeas: 0, semSexo: 0 };
+        if (!groups[loc]) groups[loc] = { total: 0, bands: { ate8: 0, b9_12: 0, b13_24: 0, b25_36: 0, mais36: 0 }, diariasSum: 0, diariasCount: 0, pneumoniaCount: 0, cascoCount: 0, carenciaCount: 0, bndCount: 0, machos: 0, femeas: 0, semSexo: 0 };
         groups[loc].total++;
+        if ((rec.inclusao_bnd || '').toString().trim()) groups[loc].bndCount++;
         var sx = sexoDeRec(rec);
         if (sx === 'M') groups[loc].machos++; else if (sx === 'F') groups[loc].femeas++; else groups[loc].semSexo++;
         var eraNum = parseFloat((rec.era || '').replace(',', '.'));
@@ -3034,6 +3040,8 @@ c)})},calculateCodePoint:function(d){return 128>d?1:2048>d?2:65536>d?3:4},calcul
         healthChip(e.data.pneumoniaCount, 'PNEUMONIA', e.data.total) +
         healthChip(e.data.cascoCount, 'CASCO') +
         (e.data.carenciaCount > 0 ? '<div class="health-chip"><div class="n">' + e.data.carenciaCount.toLocaleString('pt-BR') + '</div><div class="lbl">NÃO LIBERADO · CARÊNCIA</div></div>' : '') +
+        healthChip(e.data.bndCount, 'INCLUSÃO NA BND', e.data.total) +
+        (e.data.total - e.data.bndCount > 0 ? '<div class="health-chip"><div class="n">' + (e.data.total - e.data.bndCount).toLocaleString('pt-BR') + '</div><div class="lbl">SEM INCLUSÃO NA BND</div></div>' : '') +
         '</div>' +
         '</div>' +
         (critico85 ? '<div class="curral-85-big"><div class="ico">⚠️</div><div class="d">' + avgDiarias.toLocaleString('pt-BR') + '</div><div class="lbl">dias no curral</div><div class="lbl">acima de 85</div></div>' : '') +
@@ -3062,6 +3070,7 @@ c)})},calculateCodePoint:function(d){return 128>d?1:2048>d?2:65536>d?3:4},calcul
     idbGet('gh_repo').then(function (v) { if (v) ghRepoInput.value = v; }).catch(function () {});
     idbGet('gh_branch').then(function (v) { if (CANAL) { ghBranchInput.value = CANAL; ghBranchInput.readOnly = true; } else if (v) ghBranchInput.value = v; }).catch(function () {});
     idbGet('gh_token').then(function (v) { if (v) ghTokenInput.value = v; }).catch(function () {});
+    currExcluidosInput.value = currExcluidos.join(', ');
   }
 
 
@@ -3187,6 +3196,8 @@ c)})},calculateCodePoint:function(d){return 128>d?1:2048>d?2:65536>d?3:4},calcul
   // URL fixa do manifest.json — igual para todos os aparelhos, sem precisar configurar.
   // Canal do GitHub: vazio = produção (branch main). A versão de teste usa 'teste' e nunca lê nem grava na main.
   var CANAL = '';
+  var CURRAIS_EXCLUIDOS_PADRAO = 'PRF-1,PRF-2';
+  var currExcluidos = CURRAIS_EXCLUIDOS_PADRAO.split(',').map(function (x) { return x.trim().toUpperCase(); }).filter(Boolean);
   var FIXED_MANIFEST_URL = 'https://raw.githubusercontent.com/evandro-de/Consulta-Rebanho-Primavera/' + (CANAL || 'main') + '/manifest.json';
   if (CANAL) {
     var faixaTeste = document.createElement('div');
@@ -3720,6 +3731,7 @@ c)})},calculateCodePoint:function(d){return 128>d?1:2048>d?2:65536>d?3:4},calcul
   var ghBranchInput = document.getElementById('ghBranch');
   if (CANAL) { ghBranchInput.value = CANAL; ghBranchInput.readOnly = true; }
   var ghTokenInput = document.getElementById('ghToken');
+  var currExcluidosInput = document.getElementById('currExcluidosInput');
   var ghSaveConfigBtn = document.getElementById('ghSaveConfigBtn');
   var ghPublishBtn = document.getElementById('ghPublishBtn');
   var ghPublishStatus = document.getElementById('ghPublishStatus');
@@ -4242,6 +4254,10 @@ c)})},calculateCodePoint:function(d){return 128>d?1:2048>d?2:65536>d?3:4},calcul
       await idbSet('gh_repo', ghRepoInput.value.trim());
       await idbSet('gh_branch', CANAL || ghBranchInput.value.trim() || 'main');
       await idbSet('gh_token', ghTokenInput.value.trim());
+      var novosExcl = currExcluidosInput.value.split(',').map(function (x) { return x.trim().toUpperCase(); }).filter(Boolean);
+      await idbSet('curr_excluidos', novosExcl.join(','));
+      currExcluidos = novosExcl;
+      updateHeaderMeta();
       ghConfigStatus.textContent = 'Configuração salva neste aparelho.';
       ghConfigStatus.className = 'update-status ok';
     } catch (e) {
@@ -5174,6 +5190,10 @@ c)})},calculateCodePoint:function(d){return 128>d?1:2048>d?2:65536>d?3:4},calcul
   async function init() {
     iniciarAuth().catch(function () { mostrarLogin('erro', 'Falha ao iniciar o login. Feche e abra o app de novo.'); });
     loadEmbedded();
+    try {
+      var vExcl = await idbGet('curr_excluidos');
+      if (vExcl) currExcluidos = vExcl.split(',').map(function (x) { return x.trim().toUpperCase(); }).filter(Boolean);
+    } catch (eExcl) { /* usa o padrão */ }
     await tryLoadFromStorage();
     updateHeaderMeta();
     setStatus('Digite os 6 dígitos do brinco para consultar.');
